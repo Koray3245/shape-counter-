@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Geometric Shape Counter</title>
+  <script async src="https://docs.opencv.org/4.9.0/opencv.js" onload="onOpenCvReady();"></script>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --primary: #1a73e8;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 12px; }
+    .container { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+    h1 { font-size: 1.25rem; margin: 0 0 6px; }
+    .status { font-size: 0.9rem; color: var(--muted); }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+    button, .file-btn {
+      background: var(--primary); color: #fff; border: none; border-radius: 8px;
+      padding: 10px 14px; font-size: 0.95rem; font-weight: 600; cursor: pointer; display: inline-block;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-secondary { background: #0f766e; }
+    input[type="file"] { display: none; }
+    .field { display: flex; align-items: center; gap: 6px; font-size: 0.9rem; }
+    .field input { width: 80px; padding: 6px; border: 1px solid var(--border); border-radius: 6px; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+    .tab-btn { background: #e5e7eb; color: #111827; padding: 6px 12px; font-size: 0.85rem; }
+    .tab-btn.active { background: var(--primary); color: #fff; }
+    canvas { max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; display: block; margin: 0 auto; }
+    .summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+    .badge { background: #f3f4f6; border-radius: 8px; padding: 8px; text-align: center; font-size: 0.85rem; }
+    .badge strong { display: block; font-size: 1.15rem; color: var(--primary); }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { padding: 8px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+    th { background: #f9fafb; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>Geometric Shape Counter</h1>
+      <div id="status" class="status">OpenCV.js yükleniyor, lütfen birkaç saniye bekleyin...</div>
+      <div class="controls">
+        <label class="file-btn">
+          Görsel Seç / Kamera
+          <input type="file" id="fileInput" accept="image/*" />
+        </label>
+        <button id="detectBtn" disabled>Şekilleri Tespit Et</button>
+        <button id="csvBtn" class="btn-secondary" disabled>CSV İndir</button>
+        <div class="field">
+          <label for="minArea">Min. Alan (px):</label>
+          <input type="number" id="minArea" value="150" min="20" step="50" />
+        </div>
+        <div class="field">
+          <label for="mode">Mod:</label>
+          <select id="mode" style="padding:6px;border:1px solid var(--border);border-radius:6px;">
+            <option value="adaptive" selected>Adaptif (Fotoğraf)</option>
+            <option value="otsu">Global (Otsu)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="tabs">
+        <button class="tab-btn active" onclick="showTab('result', this)">Sonuç</button>
+        <button class="tab-btn" onclick="showTab('mask', this)">Binary Maske</button>
+        <button class="tab-btn" onclick="showTab('orig', this)">Orijinal</button>
+      </div>
+      <canvas id="canvasResult"></canvas>
+      <canvas id="canvasMask" style="display:none;"></canvas>
+      <canvas id="canvasOrig" style="display:none;"></canvas>
+    </div>
+
+    <div class="card">
+      <h1 style="font-size:1.05rem;">Şekil Sayımı</h1>
+      <div id="summary" class="summary">
+        <div class="badge">Henüz analiz yapılmadı</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h1 style="font-size:1.05rem;">Ölçüm Tablosu</h1>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Tip</th>
+              <th>Köşe</th>
+              <th>Alan (px²)</th>
+              <th>Çevre (px)</th>
+              <th>Merkez (X, Y)</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let cvReady = false;
+    let imageLoaded = false;
+    let lastShapes = [];
+
+    const TYPE_COLORS = {
+      Triangle: [217, 26, 26],
+      Square: [0, 102, 230],
+      Rectangle: [0, 166, 217],
+      Pentagon: [242, 128, 0],
+      Hexagon: [140, 51, 191],
+      Heptagon: [140, 89, 38],
+      Octagon: [230, 38, 153],
+      Circle: [26, 166, 51],
+      Quadrilateral: [0, 128, 128],
+      Other: [115, 115, 115]
+    };
+
+    function onOpenCvReady() {
+      cvReady = true;
+      document.getElementById('status').textContent = 'Hazır. Bir görsel seçin veya kamera ile çekin.';
+      if (imageLoaded) document.getElementById('detectBtn').disabled = false;
+    }
+
+    function showTab(name, btn) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('canvasResult').style.display = name === 'result' ? 'block' : 'none';
+      document.getElementById('canvasMask').style.display = name === 'mask' ? 'block' : 'none';
+      document.getElementById('canvasOrig').style.display = name === 'orig' ? 'block' : 'none';
+    }
+
+    document.getElementById('fileInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1200;
+        let w = img.width, h = img.height;
+        if (Math.max(w, h) > maxDim) {
+          const s = maxDim / Math.max(w, h);
+          w = Math.round(w * s);
+          h = Math.round(h * s);
+        }
+        ['canvasOrig', 'canvasResult', 'canvasMask'].forEach(id => {
+          const c = document.getElementById(id);
+          c.width = w; c.height = h;
+        });
+        document.getElementById('canvasOrig').getContext('2d').drawImage(img, 0, 0, w, h);
+        document.getElementById('canvasResult').getContext('2d').drawImage(img, 0, 0, w, h);
+        imageLoaded = true;
+        if (cvReady) document.getElementById('detectBtn').disabled = false;
+        document.getElementById('status').textContent = `Görsel yüklendi (${w}×${h}). "Şekilleri Tespit Et" butonuna basın.`;
+      };
+      img.src = URL.createObjectURL(file);
+    });
+
+    function dist2D(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    function interiorAngles(V) {
+      const n = V.length, out = [];
+      for (let i = 0; i < n; i++) {
+        const prev = V[(i - 1 + n) % n];
+        const curr = V[i];
+        const next = V[(i + 1) % n];
+        const u = { x: prev.x - curr.x, y: prev.y - curr.y };
+        const v = { x: next.x - curr.x, y: next.y - curr.y };
+        const den = Math.max(Math.hypot(u.x, u.y) * Math.hypot(v.x, v.y), 1e-9);
+        const c = Math.max(-1, Math.min(1, (u.x * v.x + u.y * v.y) / den));
+        out.push(Math.acos(c) * 180 / Math.PI);
+      }
+      return out;
+    }
+
+    function lineAngle(u, v) {
+      const den = Math.max(Math.hypot(u.x, u.y) * Math.hypot(v.x, v.y), 1e-9);
+      const c = Math.min(1, Math.abs(u.x * v.x + u.y * v.y) / den);
+      return Math.acos(c) * 180 / Math.PI;
+    }
+
+    function classifyQuad(V, area, rect) {
+      const angles = interiorAngles(V);
+      const E = V.map((p, i) => ({ x: V[(i + 1) % 4].x - p.x, y: V[(i + 1) % 4].y - p.y }));
+      const L = E.map(e => Math.hypot(e.x, e.y));
+      const par13 = lineAngle(E[0], E[2]) <= 12;
+      const par24 = lineAngle(E[1], E[3]) <= 12;
+      const eqSide = (Math.min(...L) / Math.max(...L)) >= 0.85;
+
+      if (angles.every(a => Math.abs(a - 90) <= 12)) {
+        const ar = Math.max(rect.size.width, rect.size.height) / Math.max(Math.min(rect.size.width, rect.size.height), 1e-6);
+        return (ar <= 1.15) ? { type: 'Square', subtype: '' } : { type: 'Rectangle', subtype: '' };
+      }
+      if (par13 && par24) {
+        return { type: 'Quadrilateral', subtype: eqSide ? 'Rhombus' : 'Parallelogram' };
+      }
+      if (par13 || par24) {
+        return { type: 'Quadrilateral', subtype: 'Trapezoid' };
+      }
+      const eq = (a, b) => (Math.min(a, b) / Math.max(a, b)) >= 0.85;
+      if ((eq(L[0], L[1]) && eq(L[2], L[3])) || (eq(L[1], L[2]) && eq(L[3], L[0]))) {
+        return { type: 'Quadrilateral', subtype: 'Kite' };
+      }
+      return { type: 'Quadrilateral', subtype: '' };
+    }
+
+    document.getElementById('detectBtn').addEventListener('click', () => {
+      if (!cvReady || !imageLoaded) return;
+      const minArea = parseInt(document.getElementById('minArea').value || '150', 10);
+      const mode = document.getElementById('mode').value;
+
+      const src = cv.imread('canvasOrig');
+      const gray = new cv.Mat();
+      cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+      cv.GaussianBlur(gray, gray, new cv.Size(3, 3), 0.8, 0.8, cv.BORDER_REPLICATE);
+
+      const bw = new cv.Mat();
+      if (mode === 'adaptive') {
+        const block = Math.max(15, (Math.round(Math.max(src.rows, src.cols) / 24) * 2) + 1);
+        cv.adaptiveThreshold(gray, bw, 255, cv.ADAPTIVE_THRESH_MEAN_C, cv.THRESH_BINARY_INV, block, 15);
+      } else {
+        cv.threshold(gray, bw, 0, 255, cv.THRESH_BINARY_INV + cv.THRESH_OTSU);
+      }
+
+      const kernelClose = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(5, 5));
+      const kernelOpen = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(3, 3));
+      cv.morphologyEx(bw, bw, cv.MORPH_CLOSE, kernelClose);
+      cv.morphologyEx(bw, bw, cv.MORPH_OPEN, kernelOpen);
+
+      cv.imshow('canvasMask', bw);
+
+      const contours = new cv.MatVector();
+      const hierarchy = new cv.Mat();
+      cv.findContours(bw, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_NONE);
+
+      const out = src.clone();
+      lastShapes = [];
+
+      for (let i = 0; i < contours.size(); i++) {
+        const cnt = contours.get(i);
+        const area = cv.contourArea(cnt);
+        if (area < minArea) continue;
+
+        const rect = cv.boundingRect(cnt);
+        const margin = Math.max(2, Math.round(0.01 * Math.max(src.rows, src.cols)));
+        if (rect.x <= margin || rect.y <= margin ||
+            rect.x + rect.width >= src.cols - margin ||
+            rect.y + rect.height >= src.rows - margin) {
+          continue;
+        }
+
+        const peri = cv.arcLength(cnt, true);
+        if (peri <= 0) continue;
+
+        const circularity = (4 * Math.PI * area) / (peri * peri);
+        const hull = new cv.Mat();
+        cv.convexHull(cnt, hull, false, true);
+        const hullArea = Math.max(cv.contourArea(hull), 1);
+        const solidity = area / hullArea;
+        hull.delete();
+
+        const approx = new cv.Mat();
+        cv.approxPolyDP(cnt, approx, 0.025 * peri, true);
+        const nV = approx.rows;
+
+        const m = cv.moments(cnt);
+        const cx = m.m00 ? m.m10 / m.m00 : rect.x + rect.width / 2;
+        const cy = m.m00 ? m.m01 / m.m00 : rect.y + rect.height / 2;
+
+        let type = 'Other', subtype = '', verticesCount = nV;
+        if (circularity >= 0.84) {
+          type = 'Circle';
+          verticesCount = 0;
+        } else if (solidity < 0.88) {
+          type = 'Other';
+          subtype = `concave, ${nV} corners`;
+        } else if (nV === 3) {
+          type = 'Triangle';
+        } else if (nV === 4) {
+          const pts = [];
+          for (let j = 0; j < 4; j++) {
+            pts.push({ x: approx.data32S[j * 2], y: approx.data32S[j * 2 + 1] });
+          }
+          const minRect = cv.minAreaRect(cnt);
+          const q = classifyQuad(pts, area, minRect);
+          type = q.type;
+          subtype = q.subtype;
+        } else if (nV === 5) type = 'Pentagon';
+        else if (nV === 6) type = 'Hexagon';
+        else if (nV === 7) type = 'Heptagon';
+        else if (nV === 8) type = 'Octagon';
+        else {
+          type = 'Other';
+          subtype = `${nV} corners`;
+        }
+
+        const label = subtype ? `${type} (${subtype})` : type;
+        const rgb = TYPE_COLORS[type] || [100, 100, 100];
+        const color = new cv.Scalar(rgb[0], rgb[1], rgb[2], 255);
+        cv.drawContours(out, contours, i, color, 2);
+
+        lastShapes.push({
+          id: lastShapes.length + 1,
+          type, label,
+          corners: verticesCount,
+          area: Math.round(area * 10) / 10,
+          perimeter: Math.round(peri * 10) / 10,
+          cx: Math.round(cx * 10) / 10,
+          cy: Math.round(cy * 10) / 10
+        });
+
+        approx.delete();
+      }
+
+      cv.imshow('canvasResult', out);
+
+      // Etiketleri canvas üzerine net çiz
+      const ctx = document.getElementById('canvasResult').getContext('2d');
+      ctx.font = 'bold 14px sans-serif';
+      ctx.textAlign = 'center';
+      lastShapes.forEach(s => {
+        const rgb = TYPE_COLORS[s.type] || [100, 100, 100];
+        const text = `${s.id}: ${s.label}`;
+        const tw = ctx.measureText(text).width + 6;
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.fillRect(s.cx - tw / 2, s.cy - 10, tw, 18);
+        ctx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+        ctx.fillText(text, s.cx, s.cy + 4);
+      });
+
+      renderResults();
+      document.getElementById('csvBtn').disabled = lastShapes.length === 0;
+      document.getElementById('status').textContent = `${lastShapes.length} şekil tespit edildi.`;
+
+      src.delete(); gray.delete(); bw.delete();
+      kernelClose.delete(); kernelOpen.delete();
+      contours.delete(); hierarchy.delete(); out.delete();
+    });
+
+    function renderResults() {
+      const counts = {};
+      lastShapes.forEach(s => { counts[s.type] = (counts[s.type] || 0) + 1; });
+      const sumDiv = document.getElementById('summary');
+      sumDiv.innerHTML = '';
+      const order = ['Triangle','Square','Rectangle','Pentagon','Hexagon','Heptagon','Octagon','Circle','Quadrilateral','Other'];
+      order.forEach(t => {
+        if (counts[t]) {
+          sumDiv.innerHTML += `<div class="badge"><strong>${counts[t]}</strong>${t}</div>`;
+        }
+      });
+      sumDiv.innerHTML += `<div class="badge"><strong>${lastShapes.length}</strong>TOPLAM</div>`;
+
+      const tbody = document.getElementById('tableBody');
+      tbody.innerHTML = lastShapes.map(s => `
+        <tr>
+          <td>${s.id}</td>
+          <td>${s.label}</td>
+          <td>${s.corners || '-'}</td>
+          <td>${s.area}</td>
+          <td>${s.perimeter}</td>
+          <td>${s.cx}, ${s.cy}</td>
+        </tr>
+      `).join('');
+    }
+
+    document.getElementById('csvBtn').addEventListener('click', () => {
+      const header = 'ID,Type,Corners,Area,Perimeter,CentroidX,CentroidY\n';
+      const rows = lastShapes.map(s => `${s.id},"${s.label}",${s.corners},${s.area},${s.perimeter},${s.cx},${s.cy}`).join('\n');
+      const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'shapes.csv'; a.click();
+    });
+  </script>
+</body>
+</html>
