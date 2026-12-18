@@ -1,5 +1,5 @@
 // Service worker: caches the app so it also works offline after the first visit.
-const CACHE = 'shape-counter-v4';
+const CACHE = 'shape-counter-v5';
 const FILES = [
   './', 'index.html', 'shape-detector.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png',

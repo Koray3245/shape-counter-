@@ -512,28 +512,39 @@
     for (let i = 0; i < N; i++) F0[i] = invert ? (G[i] < p.frameDark * bgGray ? 1 : 0)
                                                : (G[i] > bgGray + (1 - p.frameDark) * (1 - bgGray) ? 1 : 0);
 
+    // FRAME: thick dark regions that reach the image border (screen bezel, dark table), >= 1 % of the image
+    const big = Math.max(W, H), mg = Math.max(2, mround(p.borderMargin * big));
+    const edge = new Uint8Array(N);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (x < mg || x >= W - mg || y < mg || y >= H - mg) edge[y * W + x] = 1;
+    const Fr = new Uint8Array(N);
+    if (p.removeFrame) {
+      const T0 = imopen(F0, W, H, Math.max(2, mround(0.01 * big)));
+      const g = bwlabel(T0, W, H, 8), cnt = new Int32Array(g.n + 1), touch = new Uint8Array(g.n + 1);
+      for (let i = 0; i < N; i++) { cnt[g.L[i]]++; if (edge[i]) touch[g.L[i]] = 1; }
+      for (let i = 0; i < N; i++) { const l = g.L[i]; if (l && touch[l] && cnt[l] >= 0.01 * N) Fr[i] = 1; }
+    }
+
     let D = null, M = null, kList = [NaN];
     if (p.thresholdMode === 'adaptive') {             // ADAPTIVE threshold (photos, faint lines, uneven light)
       D = new Float64Array(N);
       for (let i = 0; i < N; i++) D[i] = invert ? Math.min(Rs[i], Gs[i], Bs[i]) : 1 - Math.max(Rs[i], Gs[i], Bs[i]);
       const w = 2 * mround(Math.max(W, H) / 16) + 1;
-      M = boxFilter(D, W, H, w);
+      // local mean WITHOUT the frame pixels (normalized box filter); otherwise a black screen bezel
+      // inside the window lowers the mean and the lines close to it are lost
+      const Dm = new Float64Array(N), Wm = new Float64Array(N);
+      for (let i = 0; i < N; i++) { Wm[i] = Fr[i] ? 0 : 1; Dm[i] = Wm[i] * D[i]; }
+      const S1 = boxFilter(Dm, W, H, w), S0 = boxFilter(Wm, W, H, w);
+      M = new Float64Array(N);
+      for (let i = 0; i < N; i++) M[i] = S0[i] > 1e-6 ? S1[i] / S0[i] : D[i];
       kList = p.adaptiveK > 0 ? [p.adaptiveK] : p.autoKList;   // AUTO: try several k values
     }
 
     const rS = Math.max(1, mround(Math.max(W, H) / 800));
     const band = new Uint8Array(N);                   // objects touching this band are removed
     if (p.clearBorder) {
-      const mg = Math.max(2, mround(p.borderMargin * Math.max(W, H)));
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (x < mg || x >= W - mg || y < mg || y >= H - mg) band[y * W + x] = 1;
-      if (p.removeFrame) {                             // FRAME: thick dark regions reaching the border (bezel, table)
-        const big = Math.max(W, H);
-        const T0 = imopen(F0, W, H, Math.max(2, mround(0.01 * big)));
-        const g = bwlabel(T0, W, H, 8), cnt = new Int32Array(g.n + 1), touch = new Uint8Array(g.n + 1);
-        for (let i = 0; i < N; i++) { cnt[g.L[i]]++; if (band[i]) touch[g.L[i]] = 1; }
-        const F = new Uint8Array(N);
-        for (let i = 0; i < N; i++) { const l = g.L[i]; if (l && touch[l] && cnt[l] >= 0.01 * N) F[i] = 1; }
-        const Fd = morphDisk(F, W, H, Math.max(2, mround(0.005 * big)), false);
+      for (let i = 0; i < N; i++) if (edge[i]) band[i] = 1;          // 1.5 % image border
+      if (p.removeFrame) {                                            // + the frame, grown by 0.5 %
+        const Fd = morphDisk(Fr, W, H, Math.max(2, mround(0.005 * big)), false);
         for (let i = 0; i < N; i++) if (Fd[i]) band[i] = 1;
       }
     }
