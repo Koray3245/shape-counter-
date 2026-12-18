@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Geometric Shape Counter — EE409</title>
+<meta name="description" content="Detects, counts and measures geometric shapes in an image (EE409 Project 7).">
+<meta name="theme-color" content="#111827">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<style>
+  :root{--bg:#f3f4f6;--card:#fff;--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--acc:#2563eb;--acc2:#16a34a;--hl:#facc15}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+  header{background:#111827;color:#fff;padding:10px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  header h1{font-size:17px;margin:0;font-weight:650}
+  header .sub{color:#9ca3af;font-size:12px}
+  header .sp{flex:1}
+  #installBtn{display:none}
+  .wrap{display:grid;grid-template-columns:300px 1fr;gap:12px;padding:12px;max-width:1500px;margin:0 auto}
+  .wrap>*{min-width:0}
+  .wrap{grid-template-rows:auto auto auto 1fr}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+  .side{grid-column:1;align-self:start}
+  .wrap main{grid-column:2;grid-row:1 / span 4;align-self:start}
+  #paramCard details:first-child{border-top:0;padding-top:0}
+  button,.btn{font:inherit;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;padding:8px 10px;cursor:pointer;text-align:center;display:inline-block}
+  button:hover,.btn:hover{background:#f9fafb}
+  button.primary{background:var(--acc2);border-color:var(--acc2);color:#fff;font-weight:650}
+  button.primary:hover{background:#15803d}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  input[type=file]{display:none}
+  select,input[type=number],input[type=text]{font:inherit;padding:5px 6px;border:1px solid var(--line);border-radius:6px;width:100%;background:#fff}
+  details{border-top:1px solid var(--line);padding-top:8px}
+  summary{cursor:pointer;font-weight:650;color:#1e3a8a;margin-bottom:6px}
+  .param{display:grid;grid-template-columns:1fr 92px;gap:6px;align-items:center;margin:5px 0}
+  .param label{font-size:13px}
+  .param .hint{grid-column:1/3;font-size:11.5px;color:var(--muted);margin-top:-3px}
+  .chk{display:flex;gap:6px;align-items:center;margin:6px 0;font-size:13px}
+  .counts{font-family:ui-monospace,Consolas,monospace;font-size:13px;white-space:pre;line-height:1.45}
+  #status{font-size:12.5px;color:var(--muted);min-height:18px}
+  .tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px}
+  .tabs button{padding:6px 10px;font-size:13px}
+  .tabs button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+  .stage{position:relative;background:#f9fafb;border:1px solid var(--line);border-radius:8px;min-height:320px;display:flex;align-items:center;justify-content:center;overflow:auto}
+  .stage canvas{display:block;height:auto}
+  .placeholder{color:var(--muted);text-align:center;padding:40px 10px}
+  .ttl{font-size:12.5px;color:var(--muted);margin:6px 2px 0}
+  .tblwrap{overflow:auto;max-height:340px;margin-top:10px;border:1px solid var(--line);border-radius:8px}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap;text-align:right}
+  th{position:sticky;top:0;background:#f9fafb;font-weight:600}
+  td:nth-child(2),th:nth-child(2){text-align:left}
+  tbody tr{cursor:pointer}
+  tbody tr:hover{background:#eff6ff}
+  tbody tr.sel{background:#fef9c3}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle}
+  .busy{position:absolute;inset:0;background:rgba(255,255,255,.7);display:none;align-items:center;justify-content:center;font-weight:600}
+  footer{color:var(--muted);font-size:12px;text-align:center;padding:6px 0 18px}
+  @media(max-width:860px){.wrap{grid-template-columns:1fr;padding:8px}.side,.wrap main{grid-column:1;grid-row:auto}
+    #loadCard{order:1}.wrap main{order:2}#countCard{order:3}#paramCard{order:4}.stage{min-height:200px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Geometric Shape Counter</h1>
+  <div class="sp"></div>
+  <button id="installBtn" title="Install as an app on this device">Install app</button>
+</header>
+
+<div class="wrap">
+  <!-- ================= LEFT: controls ================= -->
+    <div class="card side" id="loadCard">
+      <div class="row2">
+        <label class="btn">Open image…<input type="file" id="fileIn" accept="image/*"></label>
+        <label class="btn">Take photo…<input type="file" id="camIn" accept="image/*" capture="environment"></label>
+      </div>
+      <select id="sample" style="margin-top:6px">
+        <option value="">— or try a sample image —</option>
+        <option value="samples/sixteen_shapes.png">16 shapes (drawing)</option>
+        <option value="samples/web_shapes.png">Outlined shapes + text</option>
+        <option value="samples/grid_shapes.png">Shapes on a grid</option>
+        <option value="samples/hand_drawn_1.jpg">Hand-drawn (phone photo 1)</option>
+        <option value="samples/hand_drawn_2.jpg">Hand-drawn (phone photo 2)</option>
+        <option value="samples/foam_blocks.jpg">Foam blocks (photo)</option>
+        <option value="samples/phone_photo.jpg">Paper shapes (photo)</option>
+        <option value="samples/dark_background.png">Dark background</option>
+      </select>
+      <button id="runBtn" class="primary" style="width:100%;margin-top:8px" disabled>Detect Shapes</button>
+      <div class="chk"><input type="checkbox" id="autoRun" checked><label for="autoRun">Re-run automatically when a parameter changes</label></div>
+    </div>
+
+    <div class="card side" id="paramCard">
+      <details open>
+        <summary>Segmentation (steps A–B)</summary>
+        <div class="param"><label for="p_thresholdMode">Threshold mode</label>
+          <select id="p_thresholdMode"><option value="adaptive">Adaptive</option><option value="global">Global (Otsu)</option></select>
+          <div class="hint">Adaptive = local threshold (photos). Global = one Otsu threshold.</div></div>
+        <div class="param"><label for="p_adaptiveK">Adaptive k (0 = auto)</label><input type="number" id="p_adaptiveK" step="0.01" min="0" max="0.9">
+          <div class="hint">Shape pixel if darker than its surroundings by more than k. 0 = try 0.15, 0.10, 0.07, 0.04 and keep the best.</div></div>
+        <div class="param"><label for="p_sigma">Gaussian σ (px)</label><input type="number" id="p_sigma" step="0.5" min="0" max="5">
+          <div class="hint">Noise filtering. Large values break thin outlines.</div></div>
+        <div class="param"><label for="p_closeRadius">Closing radius (px)</label><input type="number" id="p_closeRadius" step="1" min="0" max="10">
+          <div class="hint">Joins gaps in thin outlines before hole filling.</div></div>
+        <div class="chk"><input type="checkbox" id="p_removeLines"><label for="p_removeLines">Remove long grid / frame lines</label></div>
+        <div class="param"><label for="p_minArea">Min. object area (px)</label><input type="number" id="p_minArea" step="50" min="1">
+          <div class="hint">Smaller objects are treated as noise.</div></div>
+      </details>
+
+      <details open>
+        <summary>Classification (steps E–F)</summary>
+        <div class="param"><label for="p_alpha">RDP α (ε = α·P)</label><input type="number" id="p_alpha" step="0.005" min="0.001" max="0.2">
+          <div class="hint">Larger: fewer corners. Smaller: false corners.</div></div>
+        <div class="param"><label for="p_arTol">Square tolerance (±)</label><input type="number" id="p_arTol" step="0.05" min="0.01" max="1">
+          <div class="hint">Square if width/height is within 1 ± tolerance.</div></div>
+        <div class="param"><label for="p_circleAxisRatio">Circle min. axis ratio</label><input type="number" id="p_circleAxisRatio" step="0.05" min="0.1" max="1">
+          <div class="hint">Curved shape with minor/major ≥ this is a circle, else an ellipse.</div></div>
+        <div class="param"><label for="p_radialTol">Circle radial tol. (σr/μr)</label><input type="number" id="p_radialTol" step="0.002" min="0.001" max="0.2">
+          <div class="hint">Ideal circle below this (an octagon is ≈ 0.025).</div></div>
+        <div class="param"><label for="p_angleTol">Right-angle tol. (°)</label><input type="number" id="p_angleTol" step="1" min="1" max="45">
+          <div class="hint">Rectangle / square only if all corners are 90 ± this.</div></div>
+        <div class="param"><label for="p_solidityTol">Concavity threshold</label><input type="number" id="p_solidityTol" step="0.01" min="0.3" max="1">
+          <div class="hint">Solidity (area / convex-hull area) below this = concave.</div></div>
+        <button id="resetBtn" style="width:100%;margin-top:4px">Reset Parameters</button>
+      </details>
+
+      <details>
+        <summary>Measurement and output</summary>
+        <div class="param"><label for="scale">Pixels per unit</label><input type="number" id="scale" value="1" step="1" min="0.001"></div>
+        <div class="param"><label for="unit">Unit</label><input type="text" id="unit" value="px"></div>
+        <div class="row2" style="margin-top:6px">
+          <button id="saveImg" disabled>Save result image</button>
+          <button id="saveCsv" disabled>Export table (CSV)</button>
+        </div>
+      </details>
+    </div>
+
+    <div class="card side" id="countCard">
+      <div class="counts" id="counts">No image loaded.</div>
+      <div id="status" style="margin-top:8px">Open an image, take a photo or pick a sample.</div>
+    </div>
+
+  <!-- ================= RIGHT: images + table ================= -->
+  <main class="card">
+    <div class="tabs" id="tabs">
+      <button data-t="orig">Original</button>
+      <button data-t="gray">Grayscale + Gaussian</button>
+      <button data-t="mask">Binary Mask</button>
+      <button data-t="res" class="on">Result</button>
+    </div>
+    <div class="stage" id="stage">
+      <div class="placeholder" id="ph">No image yet.<br>Use <b>Open image</b>, <b>Take photo</b> or a sample on the left.</div>
+      <canvas id="cv" style="display:none"></canvas>
+      <div class="busy" id="busy">Processing…</div>
+    </div>
+    <div class="ttl" id="ttl"></div>
+    <div class="tblwrap">
+      <table>
+        <thead><tr><th>ID</th><th>Type</th><th>Corners</th><th id="hA">Area (px²)</th><th id="hP">Perimeter (px)</th><th id="hX">Centroid X (px)</th><th id="hY">Centroid Y (px)</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </main>
+</div>
+
+<script src="shape-detector.js"></script>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const MAXDIM = 2000;                               // same limit as the MATLAB GUI
+  const TYPES = ['Triangle','Square','Rectangle','Pentagon','Hexagon','Heptagon','Octagon','Circle','Quadrilateral','Other'];
+  const COLORS = { Triangle:'#d91a1a', Square:'#0066e6', Rectangle:'#00a6d9', Pentagon:'#f28000', Hexagon:'#8c33bf',
+                   Heptagon:'#8c5926', Octagon:'#e62699', Circle:'#1aa633', Quadrilateral:'#008080', Other:'#737373' };
+  const PARAMS = ['thresholdMode','adaptiveK','sigma','closeRadius','removeLines','minArea','alpha','arTol','circleAxisRatio','radialTol','angleTol','solidityTol'];
+
+  let img = null;          // {width,height,data} of the loaded image
+  let srcCanvas = null;    // canvas with the original image
+  let res = null;          // last detection result
+  let tab = 'res', selected = -1, imgName = 'image';
+
+  // ---------- parameters
+  function setParams(p) {
+    for (const k of PARAMS) { const el = $('p_' + k); if (el.type === 'checkbox') el.checked = !!p[k]; else el.value = p[k]; }
+  }
+  function readParams() {
+    const p = {};
+    for (const k of PARAMS) {
+      const el = $('p_' + k);
+      if (el.type === 'checkbox') p[k] = el.checked;
+      else if (el.tagName === 'SELECT') p[k] = el.value;
+      else { const v = parseFloat(el.value); p[k] = isFinite(v) ? v : ShapeDetector.DEFAULTS[k]; }
+    }
+    return p;
+  }
+  setParams(ShapeDetector.DEFAULTS);
+  if (window.matchMedia('(max-width:860px)').matches) document.querySelectorAll('details').forEach(d => d.open = false); // phone: parameters folded
+  $('resetBtn').onclick = () => { setParams(ShapeDetector.DEFAULTS); status('Parameters reset to the default values.'); if (img) run(); };
+  let deb = null;
+  for (const k of PARAMS) $('p_' + k).addEventListener('change', () => {
+    if (img && res && $('autoRun').checked) { clearTimeout(deb); deb = setTimeout(run, 150); }
+  });
+
+  // ---------- loading
+  function status(t) { $('status').textContent = t; }
+  function loadFromURL(url, name) {
+    const im = new Image();
+    im.onload = () => {
+      let w = im.naturalWidth, h = im.naturalHeight;
+      if (Math.min(w, h) < 32) { alert('Image is too small (min. 32 x 32 pixels).'); return; }
+      let note = '';
+      if (Math.max(w, h) > MAXDIM) { const s = MAXDIM / Math.max(w, h); w = Math.round(w * s); h = Math.round(h * s); note = ' (resized to max. 2000 px)'; }
+      srcCanvas = document.createElement('canvas'); srcCanvas.width = w; srcCanvas.height = h;
+      const c = srcCanvas.getContext('2d', { willReadFrequently: true });
+      c.fillStyle = '#fff'; c.fillRect(0, 0, w, h);         // transparent PNG -> white background
+      c.imageSmoothingQuality = 'high';
+      c.drawImage(im, 0, 0, w, h);
+      img = c.getImageData(0, 0, w, h);
+      imgName = name.replace(/\.[^.]+$/, '');
+      res = null; selected = -1;
+      $('runBtn').disabled = false;
+      status(`Loaded ${name} (${w} x ${h})${note}. Detecting…`);
+      run();
+    };
+    im.onerror = () => alert('This file could not be read as an image.');
+    im.src = url;
+  }
+  function onFile(e) {
+    const f = e.target.files[0]; if (!f) return;
+    loadFromURL(URL.createObjectURL(f), f.name); e.target.value = '';
+  }
+  $('fileIn').onchange = onFile; $('camIn').onchange = onFile;
+  $('sample').onchange = e => { if (e.target.value) loadFromURL(e.target.value, e.target.value.split('/').pop()); };
+
+  // drag & drop
+  const stage = $('stage');
+  stage.addEventListener('dragover', e => { e.preventDefault(); });
+  stage.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) loadFromURL(URL.createObjectURL(f), f.name); });
+
+  // ---------- detection
+  $('runBtn').onclick = () => run(true);
+  function run(interactive) {
+    if (!img) return;
+    $('busy').style.display = 'flex';
+    setTimeout(() => {                                  // let the "Processing…" overlay paint first
+      const t0 = performance.now();
+      try { res = ShapeDetector.detect(img, readParams()); }
+      catch (err) { $('busy').style.display = 'none'; alert('Detection failed: ' + err.message); return; }
+      selected = -1;
+      const n = res.shapes.length, ms = Math.round(performance.now() - t0);
+      if (n === 0) {
+        status('No shapes detected. Check the contrast, or lower the minimum area for small shapes.');
+        if (interactive) alert('No shapes were found. Check that the shapes have good contrast with the background, or lower the minimum area.');
+      } else if (n > 200) {
+        status(`${n} objects (probably noise). Increase the minimum area.`);
+      } else status(`${n} shape(s) detected in ${ms} ms` + (res.params.thresholdMode === "adaptive" && !(res.params.adaptiveK > 0) ? ` (auto k = ${res.adaptiveK}).` : "."));
+      $('saveImg').disabled = $('saveCsv').disabled = false;
+      showTab('res'); showTable(); $('busy').style.display = 'none';
+    }, 20);
+  }
+
+  // ---------- drawing
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => showTab(b.dataset.t));
+  function showTab(t) {
+    tab = t;
+    document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+    draw();
+  }
+  function draw() {
+    if (!img) return;
+    $('ph').style.display = 'none'; cv.style.display = 'block';
+    cv.width = img.width; cv.height = img.height;
+    const W = img.width, H = img.height;
+    fitCanvas();
+    if (tab === 'orig' || !res) {
+      ctx.drawImage(srcCanvas, 0, 0);
+      $('ttl').textContent = res || tab === 'orig' ? imgName : 'Press "Detect Shapes".';
+      return;
+    }
+    if (tab === 'gray' || tab === 'mask') {
+      const id = ctx.createImageData(W, H), d = id.data;
+      for (let i = 0; i < W * H; i++) {
+        const v = tab === 'gray' ? Math.round(res.gray[i] * 255) : (res.mask[i] ? 255 : 0);
+        d[4 * i] = d[4 * i + 1] = d[4 * i + 2] = v; d[4 * i + 3] = 255;
+      }
+      ctx.putImageData(id, 0, 0);
+      $('ttl').textContent = tab === 'gray'
+        ? `G = 0.299R + 0.587G + 0.114B, Gaussian σ = ${res.params.sigma}`
+        : `Otsu threshold T = ${res.threshold.toFixed(3)}, mode: ${res.params.thresholdMode}` +
+          (res.params.thresholdMode === 'adaptive' ? `, k = ${res.adaptiveK}${res.params.adaptiveK > 0 ? '' : ' (auto)'}` : '');
+      return;
+    }
+    drawResult(ctx, 1, img.width / Math.max(1, parseFloat(cv.style.width) || img.width));   // 1 screen px = u canvas px
+    $('ttl').textContent = `${res.shapes.length} shape(s) detected — click a shape or a table row to highlight it`;
+  }
+  function fitCanvas() {                              // scale the picture to the free space (small images are enlarged)
+    if (!img) return;
+    const avW = stage.clientWidth - 2, avH = Math.max(240, window.innerHeight * 0.72);
+    const s = Math.min(avW / img.width, avH / img.height);
+    cv.style.width = Math.floor(img.width * s) + 'px';
+  }
+  window.addEventListener('resize', fitCanvas);
+  function drawResult(c, k, u) {
+    const W = img.width, H = img.height;
+    c.drawImage(srcCanvas, 0, 0, W * k, H * k);
+    c.lineJoin = 'round';
+    const fs = Math.max(8, Math.round(12 * u * k));
+    c.font = `bold ${fs}px system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'bottom';
+    res.shapes.forEach((s, i) => {
+      const col = i === selected ? '#facc15' : COLORS[s.type] || '#737373';
+      c.strokeStyle = col; c.lineWidth = (i === selected ? 4 : 2) * u * k;
+      c.beginPath();
+      s.boundary.forEach((q, j) => { const x = (q[0] - 0.5) * k, y = (q[1] - 0.5) * k; j ? c.lineTo(x, y) : c.moveTo(x, y); });
+      c.closePath(); c.stroke();
+      const cx = (s.centroid[0] - 0.5) * k, cy = (s.centroid[1] - 0.5) * k, m = 5 * u * k;
+      c.lineWidth = 2 * u * k; c.beginPath(); c.moveTo(cx - m, cy); c.lineTo(cx + m, cy); c.moveTo(cx, cy - m); c.lineTo(cx, cy + m); c.stroke();
+    });
+    res.shapes.forEach((s, i) => {                     // labels on top of all outlines
+      const txt = `${s.id}: ${s.label}`, x = (s.centroid[0] - 0.5) * k, y = (s.bbox[1] - 0.5) * k - 4 * u * k;
+      const tw = c.measureText(txt).width + 6 * k;
+      c.fillStyle = 'rgba(255,255,255,0.88)'; c.fillRect(x - tw / 2, y - fs - 2 * k, tw, fs + 4 * k);
+      c.fillStyle = i === selected ? '#a16207' : COLORS[s.type] || '#737373';
+      c.fillText(txt, x, y + 1 * k);
+    });
+  }
+
+  // click on a shape in the Result tab -> select it
+  cv.addEventListener('click', e => {
+    if (!res || tab !== 'res') return;
+    const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) * cv.width / r.width + 0.5, y = (e.clientY - r.top) * cv.height / r.height + 0.5;
+    const W = img.width, xi = Math.round(x) - 1, yi = Math.round(y) - 1;
+    let hit = -1;
+    res.shapes.forEach((s, i) => { if (hit < 0 && inside(s.boundary, x, y)) hit = i; });
+    if (hit < 0 && res.mask[yi * W + xi]) {           // fall back: nearest centroid
+      let best = Infinity; res.shapes.forEach((s, i) => { const d = Math.hypot(s.centroid[0] - x, s.centroid[1] - y); if (d < best) { best = d; hit = i; } });
+    }
+    select(hit, true);
+  });
+  function inside(poly, x, y) {
+    let c = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  }
+  function select(i, scroll) {
+    selected = i; draw();
+    document.querySelectorAll('#tbody tr').forEach((tr, j) => tr.classList.toggle('sel', j === i));
+    if (scroll && i >= 0) document.querySelectorAll('#tbody tr')[i].scrollIntoView({ block: 'nearest' });
+    if (i >= 0) {
+      const s = res.shapes[i];
+      status(`#${s.id} ${s.label}: C = ${s.circularity.toFixed(3)}, solidity = ${s.solidity.toFixed(3)}` +
+             (isFinite(s.aspectRatio) ? `, aspect ratio = ${s.aspectRatio.toFixed(3)}` : '') +
+             `, σr/μr = ${s.radialDev.toFixed(4)}, axis ratio = ${s.axisRatio.toFixed(2)}`);
+    }
+  }
+
+  // ---------- table + counts
+  ['scale', 'unit'].forEach(id => $(id).addEventListener('input', showTable));
+  function fmt(v) { return (Math.round(v * 100) / 100).toString(); }
+  function showTable() {
+    const sc = parseFloat($('scale').value) > 0 ? parseFloat($('scale').value) : 1, u = $('unit').value || 'px';
+    $('hA').textContent = `Area (${u}²)`; $('hP').textContent = `Perimeter (${u})`;
+    $('hX').textContent = `Centroid X (${u})`; $('hY').textContent = `Centroid Y (${u})`;
+    const tb = $('tbody'); tb.innerHTML = '';
+    if (!res) { $('counts').textContent = img ? 'Press "Detect Shapes".' : 'No image loaded.'; return; }
+    res.shapes.forEach((s, i) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${s.id}</td><td><span class="dot" style="background:${COLORS[s.type]}"></span>${s.label}</td>` +
+        `<td>${s.nVertices > 0 ? s.nVertices : '-'}</td><td>${fmt(s.area / sc / sc)}</td><td>${fmt(s.perimeter / sc)}</td>` +
+        `<td>${fmt(s.centroid[0] / sc)}</td><td>${fmt(s.centroid[1] / sc)}</td>`;
+      tr.onclick = () => { if (tab !== 'res') showTab('res'); select(i, false); };
+      tb.appendChild(tr);
+    });
+    const lines = ['SHAPE COUNT', '---------------'];
+    TYPES.forEach((t, k) => {
+      const c = res.shapes.filter(s => s.type === t).length;
+      if (k < 8 || c > 0) lines.push(`${t.padEnd(13)} : ${String(c).padStart(3)}`);
+    });
+    lines.push('---------------', `${'TOTAL'.padEnd(13)} : ${String(res.shapes.length).padStart(3)}`);
+    $('counts').textContent = lines.join('\n');
+  }
+
+  // ---------- export
+  function download(blob, name) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  $('saveImg').onclick = () => {
+    if (!res) return;
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const keep = selected; selected = -1; drawResult(c.getContext('2d'), 1, Math.max(1, Math.max(img.width, img.height) / 800)); selected = keep;
+    c.toBlob(b => download(b, imgName + '_result.png'), 'image/png');
+  };
+  $('saveCsv').onclick = () => {
+    if (!res) return;
+    const sc = parseFloat($('scale').value) > 0 ? parseFloat($('scale').value) : 1;
+    const rows = ['ID,Type,Corners,Area,Perimeter,CentroidX,CentroidY'];
+    res.shapes.forEach(s => rows.push([s.id, `"${s.label}"`, s.nVertices, fmt(s.area / sc / sc), fmt(s.perimeter / sc), fmt(s.centroid[0] / sc), fmt(s.centroid[1] / sc)].join(',')));
+    download(new Blob([rows.join('\r\n') + '\r\n'], { type: 'text/csv' }), imgName + '_shapes.csv');
+  };
+
+  // ---------- install as an app (PWA)
+  let deferred = null;
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; $('installBtn').style.display = 'inline-block'; });
+  $('installBtn').onclick = async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice; deferred = null; $('installBtn').style.display = 'none'; };
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>
